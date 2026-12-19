@@ -377,6 +377,7 @@
       }
     };
 
+    window.__ashPerm = () => refreshPermission(true);
     window.__ashBack = () => {
       if (state.busy) return true;
       if (!$("sheet").classList.contains("hidden")) {
