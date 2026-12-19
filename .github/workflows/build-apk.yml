@@ -31,11 +31,21 @@ jobs:
         run: npx cap sync android
 
       - name: Build release APK
+        id: apk
         working-directory: android
-        run: chmod +x ./gradlew && ./gradlew assembleRelease --no-daemon
+        run: |
+          chmod +x ./gradlew
+          ./gradlew assembleRelease --no-daemon
+          version=$(sed -n 's/.*versionName[[:space:]]*"\([^"]*\)".*/\1/p' app/build.gradle | head -1)
+          src=$(find app/build/outputs/apk/release -name '*.apk' -print -quit)
+          dest="app/build/outputs/apk/release/ASH-${version}.apk"
+          cp "$src" "$dest"
+          if [ "$src" != "$dest" ]; then rm -f "$src"; fi
+          echo "file=$dest" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ASH
-          path: android/app/build/outputs/apk/release/app-release.apk
+          name: ASH-${{ steps.apk.outputs.version }}
+          path: android/app/build/outputs/apk/release/ASH-*.apk
           if-no-files-found: error

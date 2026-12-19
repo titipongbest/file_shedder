@@ -2,12 +2,17 @@ package app.ash.filevault;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.media.MediaScannerConnection;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
 import android.os.StatFs;
+import android.os.storage.StorageManager;
+import android.os.storage.StorageVolume;
 import android.provider.Settings;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -25,7 +30,9 @@ import java.nio.channels.FileChannel;
 import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -47,6 +54,54 @@ public class DeviceFilesPlugin extends Plugin {
     private static final int CHUNK = 256 * 1024;
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final SecureRandom random = new SecureRandom();
+    private final BroadcastReceiver mountReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            notifyListeners("volumes", new JSObject());
+        }
+    };
+    private StorageManager.StorageVolumeCallback volumeCallback;
+
+    @Override
+    public void load() {
+        super.load();
+        IntentFilter filter = new IntentFilter();
+        filter.addAction(Intent.ACTION_MEDIA_MOUNTED);
+        filter.addAction(Intent.ACTION_MEDIA_UNMOUNTED);
+        filter.addAction(Intent.ACTION_MEDIA_EJECT);
+        filter.addAction(Intent.ACTION_MEDIA_REMOVED);
+        filter.addDataScheme("file");
+        if (Build.VERSION.SDK_INT >= 33) {
+            getContext().registerReceiver(mountReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            getContext().registerReceiver(mountReceiver, filter);
+        }
+        if (Build.VERSION.SDK_INT >= 30) {
+            StorageManager manager = (StorageManager) getContext().getSystemService(Context.STORAGE_SERVICE);
+            if (manager != null) {
+                volumeCallback = new StorageManager.StorageVolumeCallback() {
+                    @Override
+                    public void onStateChanged(StorageVolume volume) {
+                        notifyListeners("volumes", new JSObject());
+                    }
+                };
+                manager.registerStorageVolumeCallback(getContext().getMainExecutor(), volumeCallback);
+            }
+        }
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        try {
+            getContext().unregisterReceiver(mountReceiver);
+        } catch (Exception ignored) {
+        }
+        if (Build.VERSION.SDK_INT >= 30 && volumeCallback != null) {
+            StorageManager manager = (StorageManager) getContext().getSystemService(Context.STORAGE_SERVICE);
+            if (manager != null) manager.unregisterStorageVolumeCallback(volumeCallback);
+        }
+        super.handleOnDestroy();
+    }
 
     @Override
     protected void handleOnResume() {
@@ -97,6 +152,12 @@ public class DeviceFilesPlugin extends Plugin {
                     return a.getName().compareToIgnoreCase(b.getName());
                 });
                 JSArray entries = new JSArray();
+                if (isStorageRoot(dir)) {
+                    for (Volume volume : discoverVolumes()) {
+                        if (!volume.removable) continue;
+                        entries.put(volumeEntry(volume));
+                    }
+                }
                 for (File kid : kids) {
                     if (kid.getName().startsWith(".")) continue;
                     JSObject item = new JSObject();
@@ -108,10 +169,14 @@ public class DeviceFilesPlugin extends Plugin {
                     entries.put(item);
                 }
                 File parent = dir.getParentFile();
+                String parentPath = null;
+                if (isStorageRoot(dir)) parentPath = null;
+                else if (isVolumeRoot(dir)) parentPath = primaryRoot().getAbsolutePath();
+                else if (parent != null) parentPath = parent.getAbsolutePath();
                 JSObject result = new JSObject();
                 result.put("path", dir.getAbsolutePath());
                 result.put("name", label(dir));
-                result.put("parent", parent == null || isStorageRoot(dir) ? JSONObjectNull() : parent.getAbsolutePath());
+                result.put("parent", parentPath == null ? JSONObjectNull() : parentPath);
                 result.put("entries", entries);
                 try {
                     StatFs stat = new StatFs(dir.getAbsolutePath());
@@ -205,7 +270,10 @@ public class DeviceFilesPlugin extends Plugin {
                     }
                 }
                 FileChannel channel = raf.getChannel();
-                channel.force(true);
+                try {
+                    channel.force(true);
+                } catch (IOException ignored) {
+                }
             }
             emit(file.getName(), index, total, pass + 1, passes.length, 100);
         }
@@ -284,6 +352,10 @@ public class DeviceFilesPlugin extends Plugin {
             putShortcut(shortcuts, "เอกสาร", new File(root, "Documents"));
             putShortcut(shortcuts, "เพลง", new File(root, "Music"));
         }
+        for (Volume volume : discoverVolumes()) {
+            if (!volume.removable) continue;
+            putShortcut(shortcuts, volume.name, volume.dir);
+        }
         data.put("shortcuts", shortcuts);
         return data;
     }
@@ -336,7 +408,93 @@ public class DeviceFilesPlugin extends Plugin {
     }
 
     private String label(File dir) {
+        for (Volume volume : discoverVolumes()) {
+            if (volume.dir.getAbsolutePath().equals(dir.getAbsolutePath())) return volume.name;
+        }
         if (isStorageRoot(dir)) return "เครื่องนี้";
         return dir.getName();
+    }
+
+    private File primaryRoot() {
+        File root = Environment.getExternalStorageDirectory();
+        return root == null ? new File("/storage/emulated/0") : root;
+    }
+
+    private boolean isVolumeRoot(File dir) {
+        String path = dir.getAbsolutePath();
+        for (Volume volume : discoverVolumes()) {
+            if (volume.dir.getAbsolutePath().equals(path)) return true;
+        }
+        return false;
+    }
+
+    private JSObject volumeEntry(Volume volume) {
+        JSObject item = new JSObject();
+        item.put("name", volume.name);
+        item.put("path", volume.dir.getAbsolutePath());
+        item.put("dir", true);
+        item.put("size", 0);
+        item.put("mtime", volume.dir.lastModified());
+        return item;
+    }
+
+    private List<Volume> discoverVolumes() {
+        Map<String, Volume> found = new LinkedHashMap<>();
+        File primary = primaryRoot();
+        if (primary.isDirectory()) found.put(primary.getAbsolutePath(), new Volume("เครื่องนี้", primary, false));
+        StorageManager manager = (StorageManager) getContext().getSystemService(Context.STORAGE_SERVICE);
+        if (manager != null) {
+            for (StorageVolume volume : manager.getStorageVolumes()) {
+                String state = volume.getState();
+                if (!Environment.MEDIA_MOUNTED.equals(state) && !Environment.MEDIA_MOUNTED_READ_ONLY.equals(state)) continue;
+                File dir = volumeDirectory(volume);
+                if (dir == null || !dir.isDirectory()) continue;
+                String path = dir.getAbsolutePath();
+                if (found.containsKey(path)) continue;
+                String name = volume.getDescription(getContext());
+                if (name == null || name.trim().isEmpty()) name = volume.isRemovable() ? "OTG" : dir.getName();
+                String lower = name.toLowerCase();
+                if (volume.isRemovable() && !lower.contains("otg") && !lower.contains("usb")) name = "OTG · " + name;
+                found.put(path, new Volume(name, dir, volume.isRemovable()));
+            }
+        }
+        File storage = new File("/storage");
+        File[] kids = storage.listFiles();
+        if (kids != null) {
+            for (File kid : kids) {
+                if (!kid.isDirectory()) continue;
+                String folder = kid.getName();
+                if (folder.equals("emulated") || folder.equals("self")) continue;
+                if (found.containsKey(kid.getAbsolutePath())) continue;
+                found.put(kid.getAbsolutePath(), new Volume("OTG · " + folder, kid, true));
+            }
+        }
+        return new ArrayList<>(found.values());
+    }
+
+    private File volumeDirectory(StorageVolume volume) {
+        if (Build.VERSION.SDK_INT >= 30) {
+            File dir = volume.getDirectory();
+            if (dir != null) return dir;
+        }
+        String uuid = volume.getUuid();
+        if (uuid != null && !uuid.isEmpty()) {
+            File dir = new File("/storage", uuid);
+            if (dir.isDirectory()) return dir;
+        }
+        if (!volume.isRemovable()) return primaryRoot();
+        return null;
+    }
+
+    private static final class Volume {
+        final String name;
+        final File dir;
+        final boolean removable;
+
+        Volume(String name, File dir, boolean removable) {
+            this.name = name;
+            this.dir = dir;
+            this.removable = removable;
+        }
     }
 }

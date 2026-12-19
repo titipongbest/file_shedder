@@ -34,11 +34,7 @@
       border-bottom: 1px solid transparent;
     }
     .brand { display: flex; align-items: center; gap: 10px; }
-    .mark {
-      width: 32px; height: 32px; border-radius: 8px;
-      display: grid; place-items: center;
-      background: var(--ink); color: var(--paper); font-weight: 700;
-    }
+    .mark { width: 32px; height: 32px; border-radius: 8px; display: block; }
     h1 { font-size: 18px; margin: 0; letter-spacing: 0.04em; }
     .sub { color: var(--mute); font-size: 12px; margin-top: 2px; }
     .crumbs { display: flex; gap: 6px; overflow-x: auto; padding: 10px 0 4px; }
@@ -127,7 +123,7 @@
 <body>
   <header>
     <div class="brand">
-      <div class="mark">A</div>
+      <img class="mark" src="logo.png" alt="" />
       <div>
         <h1>ASH</h1>
         <div class="sub" id="sub">ไฟล์ในเครื่อง</div>
@@ -221,7 +217,8 @@
       try {
         $("sub").textContent = "กำลังอ่านไฟล์ในเครื่อง";
         state.api = await waitApi();
-        state.api.addListener("resume", () => refreshPermission(true).catch(showFail));
+        state.api.addListener("resume", () => refreshPermission(false).catch(showFail));
+        state.api.addListener("volumes", () => refreshPermission(false).catch(showFail));
         state.api.addListener("progress", (e) => {
           $("meter").style.width = (e.percent || 0) + "%";
           $("progress-label").textContent = "กำลังเขียนทับ " + e.name + " · รอบ " + e.pass + "/" + e.passes + " · ไฟล์ " + e.index + "/" + e.total;
