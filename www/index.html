@@ -1,1 +1,396 @@
-<!DOCTYPE html><html lang="th"><head><meta name="twitter:card" content="summary_large_image"><meta property="og:title" content="ASH — ตัวจัดการไฟล์ลบถาวร"><meta charSet="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/><link rel="stylesheet" href="/assets/styles-H1CUJ5vC.css" data-precedence="default"/><title>ASH — ตัวจัดการไฟล์ลบถาวร</title><meta name="description" content="ตัวจัดการไฟล์ที่เขียนทับข้อมูลหลายรอบก่อนลบ เพื่อไม่ให้กู้จากคลังได้"/><meta name="theme-color" content="#f3efe6"/><link rel="modulepreload" href="/assets/index-Cj-QXpAk.js" fetchPriority="low"/><link rel="modulepreload" href="/assets/routes-DnBWPqvA.js" fetchPriority="low"/><link rel="icon" type="image/svg+xml" href="/favicon.svg"/><link rel="manifest" href="/__grok/manifest.webmanifest"/><link rel="apple-touch-icon" href="/__grok/icon-180.png"/><meta name="apple-mobile-web-app-title" content="ASH — ตัวจัดการไฟล์ลบถาวร"><meta name="apple-mobile-web-app-status-bar-style" content="black"></head><body><!--$--><div class="grid h-dvh place-items-center bg-paper px-6 text-ink"><div class="flex flex-col items-center gap-3 text-center"><span class="grid h-8 w-8 shrink-0 place-items-center rounded-md bg-ink text-sm font-semibold text-paper">A</span><p class="text-lg font-semibold tracking-wide">ASH</p><p class="max-w-xs text-sm text-mute">กำลังเปิดคลัง</p></div></div><!--/$--><script data-tsr-stream-part="">(self.$R=self.$R||{})["tsr"]=[];self.$_TSR={h(){this.hydrated=!0,this.c()},e(){this.streamEnded=!0,this.c()},c(){this.hydrated&&this.streamEnded&&(delete self.$_TSR,delete self.$R.tsr)},p(e){this.initialized?e():this.buffer.push(e)},buffer:[]};$_TSR.router=($R=>$R[0]={manifest:$R[1]={routes:$R[2]={__root__:$R[3]={preloads:$R[4]=["/assets/index-Cj-QXpAk.js"],scripts:$R[5]=[$R[6]={attrs:$R[7]={type:"module",async:!0,src:"/assets/index-Cj-QXpAk.js"}}]},"/":$R[8]={preloads:$R[9]=["/assets/routes-DnBWPqvA.js"]}}},matches:$R[10]=[$R[11]={i:"__root__#",u:1797499287657,s:"success",ssr:!0},$R[12]={i:"##",u:1797499287657,s:"success",ssr:!0}]})($R["tsr"]);$_TSR.e();{let s=document.currentScript,p;while((p=s.previousElementSibling)&&p.hasAttribute('data-tsr-stream-part'))p.remove();s.remove()}</script><script type="module" async="" src="/assets/index-Cj-QXpAk.js"></script><script>document.currentScript.remove();/*$tsr-stream-boundary*/</script></body></html>
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>ASH</title>
+  <style>
+    :root {
+      --paper: #f3efe6;
+      --sheet: #fffdf8;
+      --ink: #1c1915;
+      --mute: #6f6a62;
+      --line: #e3dccf;
+      --ember: #c2410c;
+      --ember-ink: #fff7ed;
+      --wash: #f7f1e6;
+      color-scheme: light;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; background: var(--paper); color: var(--ink); }
+    body {
+      font-family: "Noto Sans Thai", "Sarabun", sans-serif;
+      display: flex;
+      flex-direction: column;
+      min-height: 100dvh;
+    }
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      background: rgba(243, 239, 230, 0.94);
+      backdrop-filter: blur(10px);
+      padding: calc(12px + env(safe-area-inset-top)) 16px 8px;
+      border-bottom: 1px solid transparent;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .mark {
+      width: 32px; height: 32px; border-radius: 8px;
+      display: grid; place-items: center;
+      background: var(--ink); color: var(--paper); font-weight: 700;
+    }
+    h1 { font-size: 18px; margin: 0; letter-spacing: 0.04em; }
+    .sub { color: var(--mute); font-size: 12px; margin-top: 2px; }
+    .crumbs { display: flex; gap: 6px; overflow-x: auto; padding: 10px 0 4px; }
+    .crumbs button, .shortcuts button, .ghost, .danger, .solid {
+      font: inherit; border: 0; cursor: pointer;
+    }
+    .crumbs button {
+      background: var(--sheet); border: 1px solid var(--line);
+      border-radius: 999px; padding: 6px 10px; white-space: nowrap; color: var(--ink);
+    }
+    .shortcuts { display: flex; gap: 8px; overflow-x: auto; padding: 4px 16px 10px; }
+    .shortcuts button {
+      background: var(--wash); color: var(--ink);
+      border-radius: 12px; padding: 10px 12px; white-space: nowrap;
+    }
+    .shortcuts button[aria-current="true"] { background: var(--ink); color: var(--paper); }
+    main { flex: 1; overflow: auto; padding: 0 12px 96px; }
+    .row {
+      width: 100%;
+      display: grid;
+      grid-template-columns: 40px 1fr auto;
+      gap: 10px;
+      align-items: center;
+      text-align: left;
+      background: transparent;
+      border: 0;
+      border-bottom: 1px solid var(--line);
+      padding: 12px 6px;
+      font: inherit;
+      color: inherit;
+    }
+    .ico {
+      width: 40px; height: 40px; border-radius: 10px;
+      display: grid; place-items: center;
+      background: var(--wash); font-size: 18px;
+    }
+    .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .meta { color: var(--mute); font-size: 12px; margin-top: 2px; }
+    .check {
+      width: 22px; height: 22px; border-radius: 6px;
+      border: 1.5px solid #b7b0a4; display: grid; place-items: center;
+      color: transparent;
+    }
+    .row[aria-pressed="true"] .check { background: var(--ember); border-color: var(--ember); color: white; }
+    .empty, .gate {
+      margin: 28px 8px; padding: 22px; background: var(--sheet);
+      border: 1px solid var(--line); border-radius: 16px;
+    }
+    .gate h2, .empty h2 { margin: 0 0 8px; font-size: 18px; }
+    .gate p, .empty p { margin: 0; color: var(--mute); line-height: 1.5; }
+    .solid, .danger, .ghost {
+      border-radius: 12px; padding: 12px 14px; margin-top: 14px;
+    }
+    .solid { background: var(--ink); color: var(--paper); width: 100%; }
+    .danger { background: var(--ember); color: var(--ember-ink); width: 100%; font-weight: 700; }
+    .danger:disabled, .solid:disabled { opacity: 0.45; }
+    .bar {
+      position: fixed; left: 12px; right: 12px;
+      bottom: calc(12px + env(safe-area-inset-bottom));
+      background: var(--ink); color: var(--paper);
+      border-radius: 16px; padding: 12px;
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    }
+    .bar button { background: var(--ember); color: white; border: 0; border-radius: 10px; padding: 10px 14px; font: inherit; font-weight: 700; }
+    .sheet {
+      position: fixed; inset: 0; background: rgba(28, 25, 21, 0.45);
+      display: flex; align-items: flex-end; z-index: 5;
+    }
+    .panel {
+      width: 100%; background: var(--sheet);
+      border-radius: 20px 20px 0 0;
+      padding: 18px 16px calc(18px + env(safe-area-inset-bottom));
+    }
+    .methods { display: flex; gap: 8px; margin: 12px 0; }
+    .methods button {
+      flex: 1; font: inherit; border: 1px solid var(--line); background: var(--wash);
+      border-radius: 12px; padding: 10px 6px;
+    }
+    .methods button[aria-pressed="true"] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+    label.confirm { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; }
+    .track { height: 8px; background: var(--line); border-radius: 99px; overflow: hidden; margin: 12px 0; }
+    .track span { display: block; height: 100%; background: var(--ember); width: 0; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div class="mark">A</div>
+      <div>
+        <h1>ASH</h1>
+        <div class="sub" id="sub">ไฟล์ในเครื่อง</div>
+      </div>
+    </div>
+    <div class="crumbs" id="crumbs"></div>
+  </header>
+  <div class="shortcuts" id="shortcuts"></div>
+  <main id="main"></main>
+  <div class="bar hidden" id="bar">
+    <div id="count">เลือก 0</div>
+    <button id="shred" type="button">ลบถาวร</button>
+  </div>
+  <div class="sheet hidden" id="sheet">
+    <div class="panel">
+      <h2 id="sheet-title" style="margin:0">ทำลายไฟล์</h2>
+      <p id="sheet-copy" class="meta"></p>
+      <div class="methods" id="methods">
+        <button type="button" data-method="quick">เร็ว<br>1 รอบ</button>
+        <button type="button" data-method="dod" aria-pressed="true">DoD<br>3 รอบ</button>
+        <button type="button" data-method="deep">เข้ม<br>7 รอบ</button>
+      </div>
+      <label class="confirm"><input id="arm" type="checkbox" /> ฉันเข้าใจว่าเขียนทับแล้วลบจากเครื่อง กู้คืนไม่ได้</label>
+      <button class="danger" id="go" type="button" disabled>ทำลายถาวร</button>
+      <button class="ghost" id="cancel" type="button" style="width:100%;background:transparent;color:var(--mute)">ยกเลิก</button>
+      <div id="progress" class="hidden">
+        <div class="track"><span id="meter"></span></div>
+        <div class="meta" id="progress-label">กำลังเขียนทับ</div>
+      </div>
+    </div>
+  </div>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const state = {
+      api: null,
+      granted: false,
+      root: "",
+      shortcuts: [],
+      cwd: null,
+      selected: new Set(),
+      method: "dod",
+      busy: false,
+    };
+
+    const bytes = (n) => {
+      if (!n) return "0 B";
+      const u = ["B", "KB", "MB", "GB", "TB"];
+      let i = 0;
+      let v = n;
+      while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
+      return (i === 0 ? v : v.toFixed(v >= 10 ? 0 : 1)) + " " + u[i];
+    };
+    const when = (t) => new Date(t).toLocaleString("th-TH", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+    const icon = (entry) => {
+      if (entry.dir) return "📁";
+      const n = entry.name.toLowerCase();
+      if (/\.(jpg|jpeg|png|gif|webp|heic)$/.test(n)) return "🖼";
+      if (/\.(mp4|mov|mkv|webm)$/.test(n)) return "▶";
+      if (/\.(mp3|m4a|wav|flac)$/.test(n)) return "♪";
+      if (/\.(pdf|doc|docx|txt|xls|xlsx)$/.test(n)) return "📄";
+      if (/\.(zip|rar|7z)$/.test(n)) return "📦";
+      return "📄";
+    };
+
+    function waitApi() {
+      return new Promise((resolve) => {
+        const tick = () => {
+          if (window.Capacitor && window.Capacitor.registerPlugin) {
+            resolve(window.Capacitor.registerPlugin("DeviceFiles"));
+          } else setTimeout(tick, 40);
+        };
+        tick();
+      });
+    }
+
+    async function boot() {
+      state.api = await waitApi();
+      state.api.addListener("resume", () => refreshPermission(true));
+      state.api.addListener("progress", (e) => {
+        $("meter").style.width = (e.percent || 0) + "%";
+        $("progress-label").textContent = "กำลังเขียนทับ " + e.name + " · รอบ " + e.pass + "/" + e.passes + " · ไฟล์ " + e.index + "/" + e.total;
+      });
+      await refreshPermission(true);
+    }
+
+    async function refreshPermission(open) {
+      const status = await state.api.permission();
+      state.granted = !!status.granted;
+      state.root = status.root || "";
+      state.shortcuts = status.shortcuts || [];
+      renderShortcuts();
+      if (!state.granted) { renderGate(); return; }
+      if (open || !state.cwd) await openPath(state.root);
+      else await openPath(state.cwd.path);
+    }
+
+    function renderShortcuts() {
+      $("shortcuts").innerHTML = "";
+      for (const item of state.shortcuts) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.textContent = item.name;
+        b.setAttribute("aria-current", state.cwd && state.cwd.path === item.path ? "true" : "false");
+        b.onclick = () => openPath(item.path);
+        $("shortcuts").appendChild(b);
+      }
+    }
+
+    function renderGate() {
+      $("sub").textContent = "ยังไม่ได้อนุญาตให้อ่านไฟล์ในเครื่อง";
+      $("crumbs").innerHTML = "";
+      $("main").innerHTML = "";
+      const box = document.createElement("section");
+      box.className = "gate";
+      box.innerHTML = "<h2>ให้อ่านไฟล์ในเครื่อง</h2><p>ASH ต้องได้สิทธิ์เข้าถึงไฟล์ทั้งหมด จึงจะเปิดโฟลเดอร์อย่าง ดาวน์โหลด รูปภาพ และเอกสาร แล้วเขียนทับก่อนลบได้</p>";
+      const btn = document.createElement("button");
+      btn.className = "solid";
+      btn.type = "button";
+      btn.textContent = "อนุญาตการเข้าถึงไฟล์";
+      btn.onclick = () => state.api.requestPermission();
+      box.appendChild(btn);
+      $("main").appendChild(box);
+      $("bar").classList.add("hidden");
+    }
+
+    async function openPath(path) {
+      if (!state.granted) return renderGate();
+      const data = await state.api.list({ path });
+      state.cwd = data;
+      state.selected.clear();
+      $("sub").textContent = data.total ? ("ว่าง " + bytes(data.free) + " จาก " + bytes(data.total)) : "ไฟล์ในเครื่อง";
+      renderCrumbs();
+      renderShortcuts();
+      renderList();
+      renderBar();
+    }
+
+    function renderCrumbs() {
+      const box = $("crumbs");
+      box.innerHTML = "";
+      const rootBtn = document.createElement("button");
+      rootBtn.type = "button";
+      rootBtn.textContent = "เครื่องนี้";
+      rootBtn.onclick = () => openPath(state.root);
+      box.appendChild(rootBtn);
+      if (!state.cwd || state.cwd.path === state.root) return;
+      const rel = state.cwd.path.slice(state.root.length).split("/").filter(Boolean);
+      let acc = state.root;
+      for (const part of rel) {
+        acc += "/" + part;
+        const target = acc;
+        const b = document.createElement("button");
+        b.type = "button";
+        b.textContent = part;
+        b.onclick = () => openPath(target);
+        box.appendChild(b);
+      }
+    }
+
+    function renderList() {
+      const main = $("main");
+      main.innerHTML = "";
+      const entries = (state.cwd && state.cwd.entries) || [];
+      if (!entries.length) {
+        main.innerHTML = "<section class='empty'><h2>โฟลเดอร์ว่าง</h2><p>ไม่มีไฟล์ในที่นี่</p></section>";
+        return;
+      }
+      for (const entry of entries) {
+        const row = document.createElement("button");
+        row.type = "button";
+        row.className = "row";
+        row.setAttribute("aria-pressed", state.selected.has(entry.path) ? "true" : "false");
+        row.innerHTML = "<div class='ico'>" + icon(entry) + "</div><div><div class='name'></div><div class='meta'></div></div><div class='check'>✓</div>";
+        row.querySelector(".name").textContent = entry.name;
+        row.querySelector(".meta").textContent = entry.dir ? "โฟลเดอร์" : (bytes(entry.size) + " · " + when(entry.mtime));
+        row.onclick = (event) => {
+          const onCheck = event.target.classList.contains("check");
+          if (entry.dir && !onCheck) { openPath(entry.path); return; }
+          toggle(entry.path);
+        };
+        main.appendChild(row);
+      }
+    }
+
+    function toggle(path) {
+      if (state.selected.has(path)) state.selected.delete(path);
+      else state.selected.add(path);
+      renderList();
+      renderBar();
+    }
+
+    function renderBar() {
+      const n = state.selected.size;
+      $("bar").classList.toggle("hidden", n === 0);
+      $("count").textContent = "เลือก " + n;
+    }
+
+    function selectedEntries() {
+      const all = (state.cwd && state.cwd.entries) || [];
+      return all.filter((e) => state.selected.has(e.path));
+    }
+
+    function openSheet() {
+      const picked = selectedEntries();
+      if (!picked.length || state.busy) return;
+      const names = picked.slice(0, 4).map((e) => e.name).join(", ");
+      const more = picked.length > 4 ? " และอีก " + (picked.length - 4) : "";
+      $("sheet-title").textContent = "ทำลาย " + picked.length + " รายการ";
+      $("sheet-copy").textContent = names + more + " จะถูกเขียนทับแล้วลบจากเครื่อง";
+      $("arm").checked = false;
+      $("go").disabled = true;
+      $("progress").classList.add("hidden");
+      $("methods").classList.remove("hidden");
+      $("arm").parentElement.classList.remove("hidden");
+      $("go").classList.remove("hidden");
+      $("cancel").classList.remove("hidden");
+      $("sheet").classList.remove("hidden");
+    }
+
+    $("methods").onclick = (event) => {
+      const btn = event.target.closest("button");
+      if (!btn) return;
+      state.method = btn.dataset.method;
+      for (const el of $("methods").querySelectorAll("button")) {
+        el.setAttribute("aria-pressed", el === btn ? "true" : "false");
+      }
+    };
+    $("arm").onchange = () => { $("go").disabled = !$("arm").checked || state.busy; };
+    $("cancel").onclick = () => { if (!state.busy) $("sheet").classList.add("hidden"); };
+    $("shred").onclick = openSheet;
+    $("go").onclick = async () => {
+      const paths = [...state.selected];
+      state.busy = true;
+      $("go").disabled = true;
+      $("progress").classList.remove("hidden");
+      $("meter").style.width = "0%";
+      $("progress-label").textContent = "กำลังเขียนทับ";
+      try {
+        await state.api.shred({ paths, method: state.method });
+        $("sheet").classList.add("hidden");
+        await openPath(state.cwd.path);
+      } catch (err) {
+        $("progress-label").textContent = (err && err.message) || "ลบไม่สำเร็จ";
+      } finally {
+        state.busy = false;
+        $("go").disabled = !$("arm").checked;
+      }
+    };
+
+    window.__ashBack = () => {
+      if (state.busy) return true;
+      if (!$("sheet").classList.contains("hidden")) {
+        $("sheet").classList.add("hidden");
+        return true;
+      }
+      if (state.cwd && state.cwd.parent) {
+        openPath(state.cwd.parent);
+        return true;
+      }
+      return false;
+    };
+
+    boot();
+  </script>
+</body>
+</html>

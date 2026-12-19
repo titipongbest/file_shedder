@@ -7,3 +7,5 @@ android/app/src/main/assets/public/
 android/capacitor-cordova-android-plugins/
 *.apk
 .DS_Store
+
+node_modules

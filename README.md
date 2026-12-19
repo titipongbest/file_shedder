@@ -1,14 +1,12 @@
 # ASH
 
-แอปจัดการไฟล์ที่เขียนทับข้อมูลหลายรอบก่อนลบ แพ็กเป็น Android ด้วย Capacitor
+แอปจัดการไฟล์บน Android ที่อ่านไฟล์ในเครื่อง แล้วเขียนทับหลายรอบก่อนลบ
+
+เปิดครั้งแรกต้องอนุญาตการเข้าถึงไฟล์ทั้งหมด จากนั้นเลือกไฟล์ในดาวน์โหลด รูปภาพ หรือเอกสาร แล้วกดลบถาวร
 
 ## ติดตั้ง
 
-เปิดแท็บ Actions ของ repo แล้วดาวน์โหลด artifact ชื่อ `ASH` จาก workflow **Build APK**
-
-บนเครื่อง: เปิดแอป Files ไปที่ Download แล้วแตะไฟล์ APK อนุญาตติดตั้งจากแหล่งที่ไม่รู้จัก
-
-แอปไม่เปิดเบราว์เซอร์ภายนอก
+ดาวน์โหลด artifact ชื่อ `ASH` จาก workflow [Build APK](https://github.com/titipongbest/file_shedder/actions)
 
 ## Build
 
@@ -19,4 +17,4 @@ npx cap sync android
 cd android && ./gradlew assembleRelease
 ```
 
-ต้องใช้ JDK 21 ไฟล์ `android/ash-upload.jks` เป็นกุญแจสำหรับติดตั้งเอง รหัสคือ `android` เพราะ repo นี้เป็นสาธารณะ ห้ามใช้กุญแจนี้กับ Play Store
+ใช้ JDK 21 ไฟล์ `android/ash-upload.jks` เป็นกุญแจสำหรับติดตั้งเอง รหัส `android` เพราะ repo เป็นสาธารณะ
