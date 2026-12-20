@@ -36,6 +36,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 
 @CapacitorPlugin(
@@ -54,6 +55,8 @@ public class DeviceFilesPlugin extends Plugin {
     private static final int CHUNK = 256 * 1024;
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final SecureRandom random = new SecureRandom();
+    private final AtomicBoolean wipeCancel = new AtomicBoolean(false);
+    private final AtomicBoolean wiping = new AtomicBoolean(false);
     private final BroadcastReceiver mountReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
@@ -239,6 +242,98 @@ public class DeviceFilesPlugin extends Plugin {
         });
     }
 
+    @PluginMethod
+    public void wipeFree(PluginCall call) {
+        if (!canReadStorage()) {
+            call.reject("permission");
+            return;
+        }
+        if (!wiping.compareAndSet(false, true)) {
+            call.reject("กำลังล้างพื้นที่ว่างอยู่");
+            return;
+        }
+        wipeCancel.set(false);
+        String raw = call.getString("path");
+        String method = call.getString("method", "dod");
+        io.execute(() -> {
+            File scratch = null;
+            try {
+                File volume = volumeRootFor(raw);
+                if (volume == null || !volume.isDirectory()) {
+                    finishReject(call, "เขียนไดรฟ์นี้ไม่ได้");
+                    return;
+                }
+                scratch = new File(volume, ".ash-wipe");
+                deleteTree(scratch);
+                StatFs stat = new StatFs(volume.getAbsolutePath());
+                long available = stat.getAvailableBytes();
+                long keep = 128L * 1024 * 1024;
+                if (available <= keep + 8L * 1024 * 1024) {
+                    finishReject(call, "พื้นที่ว่างเหลือน้อยเกินไป");
+                    return;
+                }
+                long goal = available - keep;
+                if (!scratch.mkdirs() && !scratch.isDirectory()) {
+                    finishReject(call, "สร้างไฟล์เขียนทับไม่ได้");
+                    return;
+                }
+                String label = label(volume);
+                String[] passes = passesFor(method);
+                List<File> parts = new ArrayList<>();
+                byte[] buf = new byte[1024 * 1024];
+                long fileCap = 512L * 1024 * 1024;
+                long wiped = 0;
+                for (int pass = 0; pass < passes.length; pass++) {
+                    if (wipeCancel.get()) break;
+                    if (pass == 0) {
+                        long left = goal;
+                        int index = 0;
+                        while (left > 0 && !wipeCancel.get()) {
+                            File part = new File(scratch, "part-" + index);
+                            long span = Math.min(fileCap, left);
+                            long wrote = writePattern(part, span, passes[pass], buf, pass, passes.length, wiped, goal, label);
+                            if (wrote <= 0) break;
+                            parts.add(part);
+                            wiped += wrote;
+                            left -= wrote;
+                            index++;
+                            if (wrote < span) break;
+                        }
+                        goal = Math.max(wiped, 1);
+                    } else {
+                        long done = 0;
+                        for (File part : parts) {
+                            if (wipeCancel.get()) break;
+                            long wrote = writePattern(part, part.length(), passes[pass], buf, pass, passes.length, done, goal, label);
+                            done += wrote;
+                        }
+                    }
+                }
+                deleteTree(scratch);
+                JSObject done = new JSObject();
+                done.put("ok", !wipeCancel.get());
+                done.put("cancelled", wipeCancel.get());
+                done.put("bytes", wiped);
+                done.put("passes", passes.length);
+                finishResolve(call, done);
+            } catch (Exception ex) {
+                deleteTree(scratch);
+                finishReject(call, ex.getMessage() == null ? "ล้างพื้นที่ว่างไม่สำเร็จ" : ex.getMessage());
+            } finally {
+                wiping.set(false);
+                wipeCancel.set(false);
+            }
+        });
+    }
+
+    @PluginMethod
+    public void cancelWipe(PluginCall call) {
+        wipeCancel.set(true);
+        JSObject data = new JSObject();
+        data.put("ok", true);
+        call.resolve(data);
+    }
+
     private void collect(File file, List<File> files, List<File> dirs) throws IOException {
         resolveAllowed(file.getAbsolutePath());
         if (file.isDirectory()) {
@@ -302,6 +397,84 @@ public class DeviceFilesPlugin extends Plugin {
         activity.runOnUiThread(() -> notifyListeners("progress", data));
     }
 
+    private long writePattern(File file, long length, String kind, byte[] buf, int pass, int passes, long doneBefore, long goal, String label) throws IOException {
+        long written = 0;
+        try (RandomAccessFile raf = new RandomAccessFile(file, "rw")) {
+            while (written < length) {
+                if (wipeCancel.get()) break;
+                int n = (int) Math.min(buf.length, length - written);
+                fill(buf, n, kind);
+                try {
+                    raf.write(buf, 0, n);
+                } catch (IOException ex) {
+                    if (isNoSpace(ex)) break;
+                    throw ex;
+                }
+                written += n;
+                if ((written / buf.length) % 4 == 0 || written >= length) {
+                    long totalWritten = doneBefore + written;
+                    int percent = goal <= 0 ? 0 : (int) Math.min(100, ((pass * goal) + totalWritten) * 100 / (passes * goal));
+                    emitWipe(label, pass + 1, passes, percent, totalWritten, goal);
+                }
+            }
+            try {
+                raf.getChannel().force(true);
+            } catch (IOException ignored) {
+            }
+        }
+        return written;
+    }
+
+    private void emitWipe(String name, int pass, int passes, int percent, long written, long goal) {
+        JSObject data = new JSObject();
+        data.put("mode", "wipe");
+        data.put("name", name);
+        data.put("pass", pass);
+        data.put("passes", passes);
+        data.put("percent", percent);
+        data.put("written", written);
+        data.put("goal", goal);
+        Activity activity = getActivity();
+        if (activity == null) notifyListeners("progress", data);
+        else activity.runOnUiThread(() -> notifyListeners("progress", data));
+    }
+
+    private boolean isNoSpace(IOException ex) {
+        String message = ex.getMessage();
+        if (message == null) return false;
+        String lower = message.toLowerCase();
+        return lower.contains("no space") || lower.contains("enospc") || lower.contains("not enough space");
+    }
+
+    private void deleteTree(File dir) {
+        if (dir == null || !dir.exists()) return;
+        File[] kids = dir.listFiles();
+        if (kids != null) {
+            for (File kid : kids) {
+                if (kid.isDirectory()) deleteTree(kid);
+                else kid.delete();
+            }
+        }
+        dir.delete();
+    }
+
+    private File volumeRootFor(String raw) throws IOException {
+        File file = resolveAllowed(raw);
+        File best = null;
+        int bestLen = -1;
+        for (Volume volume : discoverVolumes()) {
+            String root = volume.dir.getCanonicalPath();
+            String path = file.getPath();
+            if (path.equals(root) || path.startsWith(root + File.separator)) {
+                if (root.length() > bestLen) {
+                    best = volume.dir;
+                    bestLen = root.length();
+                }
+            }
+        }
+        return best == null ? primaryRoot() : best;
+    }
+
     private void fill(byte[] buf, int n, String kind) {
         if ("rnd".equals(kind)) {
             byte[] tmp = new byte[n];
@@ -357,6 +530,23 @@ public class DeviceFilesPlugin extends Plugin {
             putShortcut(shortcuts, volume.name, volume.dir);
         }
         data.put("shortcuts", shortcuts);
+        JSArray drives = new JSArray();
+        for (Volume volume : discoverVolumes()) {
+            JSObject item = new JSObject();
+            item.put("name", volume.name);
+            item.put("path", volume.dir.getAbsolutePath());
+            item.put("removable", volume.removable);
+            try {
+                StatFs stat = new StatFs(volume.dir.getAbsolutePath());
+                item.put("free", stat.getAvailableBytes());
+                item.put("total", stat.getTotalBytes());
+            } catch (Exception ignored) {
+                item.put("free", 0);
+                item.put("total", 0);
+            }
+            drives.put(item);
+        }
+        data.put("drives", drives);
         return data;
     }
 

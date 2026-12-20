@@ -34,7 +34,12 @@
       border-bottom: 1px solid transparent;
     }
     .brand { display: flex; align-items: center; gap: 10px; }
-    .mark { width: 32px; height: 32px; border-radius: 8px; display: block; }
+    .wipe-btn {
+      margin: 0; background: var(--sheet); color: var(--ink);
+      border: 1px solid var(--line); border-radius: 999px;
+      padding: 8px 12px; font: inherit; font-size: 13px; white-space: nowrap;
+    }
+    .brand-text { flex: 1; min-width: 0; }
     h1 { font-size: 18px; margin: 0; letter-spacing: 0.04em; }
     .sub { color: var(--mute); font-size: 12px; margin-top: 2px; }
     .crumbs { display: flex; gap: 6px; overflow-x: auto; padding: 10px 0 4px; }
@@ -108,7 +113,12 @@
       border-radius: 20px 20px 0 0;
       padding: 18px 16px calc(18px + env(safe-area-inset-bottom));
     }
-    .methods { display: flex; gap: 8px; margin: 12px 0; }
+    .drives { display: flex; flex-direction: column; gap: 8px; margin: 12px 0; }
+    .drives button {
+      font: inherit; text-align: left; border: 1px solid var(--line); background: var(--wash);
+      border-radius: 12px; padding: 12px;
+    }
+    .drives button[aria-pressed="true"] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
     .methods button {
       flex: 1; font: inherit; border: 1px solid var(--line); background: var(--wash);
       border-radius: 12px; padding: 10px 6px;
@@ -124,10 +134,11 @@
   <header>
     <div class="brand">
       <img class="mark" src="logo.png" alt="" />
-      <div>
+      <div class="brand-text">
         <h1>ASH</h1>
         <div class="sub" id="sub">ไฟล์ในเครื่อง</div>
       </div>
+      <button class="wipe-btn hidden" id="wipe" type="button">ล้างพื้นที่ว่าง</button>
     </div>
     <div class="crumbs" id="crumbs"></div>
   </header>
@@ -141,6 +152,7 @@
     <div class="panel">
       <h2 id="sheet-title" style="margin:0">ทำลายไฟล์</h2>
       <p id="sheet-copy" class="meta"></p>
+      <div class="drives hidden" id="drives"></div>
       <div class="methods" id="methods">
         <button type="button" data-method="quick">เร็ว<br>1 รอบ</button>
         <button type="button" data-method="dod" aria-pressed="true">DoD<br>3 รอบ</button>
@@ -166,6 +178,9 @@
       selected: new Set(),
       method: "dod",
       busy: false,
+      drives: [],
+      sheetMode: "shred",
+      wipePath: "",
     };
 
     const bytes = (n) => {
@@ -221,7 +236,11 @@
         state.api.addListener("volumes", () => refreshPermission(false).catch(showFail));
         state.api.addListener("progress", (e) => {
           $("meter").style.width = (e.percent || 0) + "%";
-          $("progress-label").textContent = "กำลังเขียนทับ " + e.name + " · รอบ " + e.pass + "/" + e.passes + " · ไฟล์ " + e.index + "/" + e.total;
+          if (e.mode === "wipe") {
+            $("progress-label").textContent = (e.name || "ไดรฟ์") + " · รอบ " + e.pass + "/" + e.passes + " · " + bytes(e.written) + " / " + bytes(e.goal);
+          } else {
+            $("progress-label").textContent = "กำลังเขียนทับ " + e.name + " · รอบ " + e.pass + "/" + e.passes + " · ไฟล์ " + e.index + "/" + e.total;
+          }
         });
         await refreshPermission(true);
       } catch (err) {
@@ -234,6 +253,8 @@
       state.granted = !!status.granted;
       state.root = status.root || "";
       state.shortcuts = Array.isArray(status.shortcuts) ? status.shortcuts : [];
+      state.drives = Array.isArray(status.drives) ? status.drives : [];
+      $("wipe").classList.toggle("hidden", !state.granted);
       renderShortcuts();
       if (!state.granted) { renderGate(); return; }
       if (open || !state.cwd) await openPath(state.root);
@@ -267,6 +288,7 @@
       box.appendChild(btn);
       $("main").appendChild(box);
       $("bar").classList.add("hidden");
+      $("wipe").classList.add("hidden");
     }
 
     async function openPath(path) {
@@ -349,12 +371,65 @@
     function openSheet() {
       const picked = selectedEntries();
       if (!picked.length || state.busy) return;
+      state.sheetMode = "shred";
       const names = picked.slice(0, 4).map((e) => e.name).join(", ");
       const more = picked.length > 4 ? " และอีก " + (picked.length - 4) : "";
       $("sheet-title").textContent = "ทำลาย " + picked.length + " รายการ";
       $("sheet-copy").textContent = names + more + " จะถูกเขียนทับแล้วลบจากเครื่อง";
+      $("drives").classList.add("hidden");
+      $("arm").parentElement.lastChild.textContent = " ฉันเข้าใจว่าเขียนทับแล้วลบจากเครื่อง กู้คืนไม่ได้";
+      $("go").textContent = "ทำลายถาวร";
+      $("cancel").textContent = "ยกเลิก";
       $("arm").checked = false;
       $("go").disabled = true;
+      $("cancel").disabled = false;
+      $("progress").classList.add("hidden");
+      $("methods").classList.remove("hidden");
+      $("arm").parentElement.classList.remove("hidden");
+      $("go").classList.remove("hidden");
+      $("cancel").classList.remove("hidden");
+      $("sheet").classList.remove("hidden");
+    }
+
+    function currentDrivePath() {
+      const path = state.cwd && state.cwd.path;
+      if (!path) return state.drives[0] ? state.drives[0].path : "";
+      const matches = state.drives.filter((drive) => path === drive.path || path.startsWith(drive.path + "/"));
+      matches.sort((a, b) => b.path.length - a.path.length);
+      return (matches[0] || state.drives[0] || {}).path || "";
+    }
+
+    function renderDrives() {
+      const box = $("drives");
+      box.innerHTML = "";
+      for (const drive of state.drives) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = drive.name + " · ว่าง " + bytes(drive.free);
+        button.setAttribute("aria-pressed", drive.path === state.wipePath ? "true" : "false");
+        button.onclick = () => {
+          if (state.busy) return;
+          state.wipePath = drive.path;
+          renderDrives();
+        };
+        box.appendChild(button);
+      }
+    }
+
+    function openWipe() {
+      if (state.busy || !state.granted) return;
+      state.sheetMode = "wipe";
+      state.wipePath = currentDrivePath();
+      $("sheet-title").textContent = "ล้างพื้นที่ว่าง";
+      $("sheet-copy").textContent = "เลือกไดรฟ์ ไฟล์ที่มองเห็นจะไม่ถูกลบ ASH เขียนทับพื้นที่ว่างจนเกือบเต็ม แล้วลบไฟล์ชั่วคราวทิ้ง";
+      renderDrives();
+      $("drives").classList.remove("hidden");
+      $("arm").parentElement.lastChild.textContent = " ฉันเข้าใจว่าจะเขียนทับพื้นที่ว่างบนไดรฟ์ที่เลือก";
+      $("go").textContent = "เขียนทับพื้นที่ว่าง";
+      $("cancel").textContent = "ยกเลิก";
+      $("arm").checked = false;
+      $("go").disabled = true;
+      $("cancel").disabled = false;
       $("progress").classList.add("hidden");
       $("methods").classList.remove("hidden");
       $("arm").parentElement.classList.remove("hidden");
@@ -365,30 +440,50 @@
 
     $("methods").onclick = (event) => {
       const btn = event.target.closest("button");
-      if (!btn) return;
+      if (!btn || state.busy) return;
       state.method = btn.dataset.method;
       for (const el of $("methods").querySelectorAll("button")) {
         el.setAttribute("aria-pressed", el === btn ? "true" : "false");
       }
     };
-    $("arm").onchange = () => { $("go").disabled = !$("arm").checked || state.busy; };
-    $("cancel").onclick = () => { if (!state.busy) $("sheet").classList.add("hidden"); };
+    $("arm").onchange = () => { $("go").disabled = !$("arm").checked || state.busy || (state.sheetMode === "wipe" && !state.wipePath); };
+    $("cancel").onclick = async () => {
+      if (state.busy && state.sheetMode === "wipe") {
+        $("cancel").disabled = true;
+        $("progress-label").textContent = "กำลังหยุดและลบไฟล์ชั่วคราว";
+        try { await state.api.cancelWipe(); } catch (err) {}
+        return;
+      }
+      if (!state.busy) $("sheet").classList.add("hidden");
+    };
     $("shred").onclick = openSheet;
+    $("wipe").onclick = openWipe;
     $("go").onclick = async () => {
-      const paths = [...state.selected];
       state.busy = true;
       $("go").disabled = true;
+      $("cancel").textContent = state.sheetMode === "wipe" ? "หยุด" : "ยกเลิก";
       $("progress").classList.remove("hidden");
       $("meter").style.width = "0%";
-      $("progress-label").textContent = "กำลังเขียนทับ";
+      $("progress-label").textContent = state.sheetMode === "wipe" ? "กำลังเขียนทับพื้นที่ว่าง" : "กำลังเขียนทับ";
       try {
-        await state.api.shred({ paths, method: state.method });
+        if (state.sheetMode === "wipe") {
+          const result = await state.api.wipeFree({ path: state.wipePath, method: state.method });
+          $("progress-label").textContent = result && result.cancelled
+            ? "หยุดแล้ว ลบไฟล์ชั่วคราวออก"
+            : "เขียนทับพื้นที่ว่างแล้ว " + bytes(result && result.bytes);
+          $("meter").style.width = "100%";
+          await new Promise((resolve) => setTimeout(resolve, 700));
+        } else {
+          await state.api.shred({ paths: [...state.selected], method: state.method });
+        }
         $("sheet").classList.add("hidden");
-        await openPath(state.cwd.path);
+        if (state.cwd) await openPath(state.cwd.path);
       } catch (err) {
-        $("progress-label").textContent = (err && err.message) || "ลบไม่สำเร็จ";
+        $("progress-label").textContent = (err && err.message) || "ไม่สำเร็จ";
       } finally {
         state.busy = false;
+        $("cancel").disabled = false;
+        $("cancel").textContent = "ยกเลิก";
         $("go").disabled = !$("arm").checked;
       }
     };
